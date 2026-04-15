@@ -1,7 +1,7 @@
 import 'package:dart_vlc/dart_vlc.dart';
 import 'package:flutter/material.dart';
 
-void main() {
+void main() async {
   DartVLC.initialize();
   runApp(const MyApp());
 }
@@ -80,6 +80,7 @@ class _MyHomePageState extends State<MyHomePage> {
     setState(() {
       looping = true;
     });
+    player.play();
     int from = 0;
     if (duration != null) {
       final DateTime now = DateTime.now();
@@ -88,7 +89,6 @@ class _MyHomePageState extends State<MyHomePage> {
       from = diff.inMilliseconds % (duration ?? 1);
     }
     debugPrint('From: $from');
-    player.play();
     player.seek(Duration(milliseconds: from));
   }
 

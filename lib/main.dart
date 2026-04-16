@@ -1,5 +1,11 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:dart_vlc/dart_vlc.dart';
+import 'package:file_cache/file_cache.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as p;
 
 void main() async {
   DartVLC.initialize();
@@ -42,20 +48,35 @@ class MyHomePage extends StatefulWidget {
 }
 
 class _MyHomePageState extends State<MyHomePage> {
+  FileCache? fileCache;
+  File? preloadedFile;
   late Player player;
-  final Media networkMedia = Media.network('https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4', parse: true);
-  late int? duration; //in ms
+  Media? media;
+  int? duration; //in ms
   bool isPlaying = false;
   bool looping = false;
+  bool loading = false;
   @override
   void initState() {
     super.initState();
-    duration = int.tryParse(networkMedia.metas['duration'] ?? '');
+    initPlayer();
+  }
+
+  Future<void> initPlayer() async {
+    setState(() {
+      loading = true;
+    });
     player = Player(id: 1);
-    player.open(
-      networkMedia,
-      autoStart: false, // default
-    );
+    await preloadFile('https://disk.sample.cat/samples/mp4/1416529-sd_960_540_30fps.mp4');
+    if (preloadedFile != null) {
+      media = Media.file(preloadedFile!, parse: true);
+      player.open(
+        media!,
+        autoStart: false,
+      );
+      duration = int.tryParse(media?.metas['duration'] ?? '');
+    }
+
     player.playbackStream.listen((PlaybackState event) {
       if (looping && !event.isPlaying) {
         _play();
@@ -67,6 +88,23 @@ class _MyHomePageState extends State<MyHomePage> {
     });
 
     _play(); //autoStart
+
+    setState(() {
+      loading = false;
+    });
+  }
+
+  Future<void> preloadFile(String url) async {
+    fileCache = await FileCache.fromDefault();
+    Uint8List bytes = await fileCache!.getBytes(url);
+    final String fileName = p.basename(url.split('?').first);
+    final dir = await getTemporaryDirectory();
+    final filePath = '${dir.path}/$fileName';
+
+    // Create the file and write the bytes
+    final file = File(filePath);
+    await file.writeAsBytes(bytes, flush: true);
+    preloadedFile = file;
   }
 
   void _stop() {
@@ -82,8 +120,8 @@ class _MyHomePageState extends State<MyHomePage> {
     });
     player.play();
     int from = 0;
-    if (duration != null) {
-      final DateTime now = DateTime.now();
+    if (duration != null && duration! > 0) {
+      final DateTime now = DateTime.now().toUtc();
       final DateTime midnight = DateTime(now.year, now.month, now.day, 0, 0, 0, 0, 0);
       final Duration diff = now.difference(midnight);
       from = diff.inMilliseconds % (duration ?? 1);
@@ -113,15 +151,18 @@ class _MyHomePageState extends State<MyHomePage> {
         body: Center(
           // Center is a layout widget. It takes a single child and positions it
           // in the middle of the parent.
-          child: Video(
+          child: (loading)?const CircularProgressIndicator():Video(
             player: player,
             scale: 1.0, // default
             showControls: true, // default
           ),
         ),
         floatingActionButton: FloatingActionButton(
-          child: (isPlaying) ? const Icon(Icons.pause) : const Icon(Icons.play_arrow),
+          child: (loading)?const CircularProgressIndicator():(isPlaying) ? const Icon(Icons.pause) : const Icon(Icons.play_arrow),
           onPressed: () {
+            if(loading){
+              return;
+            }
             if (isPlaying) {
               _stop();
             } else {
